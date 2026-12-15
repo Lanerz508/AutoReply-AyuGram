@@ -1,0 +1,79 @@
+from base_plugin import BasePlugin, HookResult
+from ui.settings import Header, Switch, EditText
+
+
+__id__ = "auto_reply"
+__name__ = "AutoReply"
+__description__ = "Automatically replies to every incoming message."
+__author__ = "AutoReply"
+__version__ = "1.0.0"
+__icon__ = "exteraPlugins/1"
+__app_version__ = ">=13.1.1"
+__sdk_version__ = ">=1.4.4.3"
+__category__ = ["chats", "tools"]
+
+
+DEFAULT_REPLY = "Привет, не сейчас, отвечу позже"
+
+
+class AutoReplyPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_updateNewMessage")
+        self.logger.info("AutoReply enabled")
+
+    def on_update_hook(self, update_name, account, update):
+        if update_name != "TL_updateNewMessage":
+            return HookResult()
+
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        try:
+            message = getattr(update, "message", None)
+            if message is None:
+                return HookResult()
+
+            # Do not answer messages sent by this account.
+            if bool(getattr(message, "out", False)):
+                return HookResult()
+
+            # Service actions (for example, join/leave events) are not messages.
+            if getattr(message, "action", None) is not None:
+                return HookResult()
+
+            dialog_id = getattr(message, "dialog_id", None)
+            if dialog_id is None:
+                self.logger.warning("Incoming update has no dialog_id; skipped")
+                return HookResult()
+
+            reply_text = self.get_setting("reply_text", DEFAULT_REPLY)
+            if not isinstance(reply_text, str) or not reply_text.strip():
+                reply_text = DEFAULT_REPLY
+
+            # Bind the sender account explicitly: background accounts also receive updates.
+            self.client(account).send_text(int(dialog_id), reply_text.strip())
+            self.logger.info("Auto-reply sent to dialog %s", dialog_id)
+
+        except Exception:
+            self.logger.exception("Failed to process incoming message")
+
+        return HookResult()
+
+    def create_settings(self):
+        return [
+            Header(text="AutoReply"),
+            Switch(
+                key="enabled",
+                text="Enable auto-reply",
+                default=True,
+                subtext="Reply to every incoming message",
+                icon="msg_send",
+            ),
+            EditText(
+                key="reply_text",
+                hint="Auto-reply message",
+                default=DEFAULT_REPLY,
+                multiline=True,
+                max_length=4000,
+            ),
+        ]
