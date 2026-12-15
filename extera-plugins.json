@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "name": "AutoReply AyuGram",
-  "description": "Auto-replies to incoming messages in exteraGram/AyuGram.",
+  "description": "Автоответ в личных чатах с паузой 15 минут на пользователя.",
   "author": "AutoReply",
   "plugins": [
     {
       "id": "auto_reply",
       "name": "AutoReply",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "file": "plugins/auto_reply.plugin",
-      "sha256": "9d9305a35c41b2970c1cff8e3afb7d81652d29e39ed04554c5661b5d0e066c08",
-      "size": 2624,
-      "description": "Automatically replies to every incoming message. Editable reply text and enable switch.",
+      "sha256": "1a682b0615693ef9408b7c61fa6c57ede3025dd0c0ed87a0ee6b3f1982582f3d",
+      "size": 4753,
+      "description": "Только личные чаты. Один автоответ на пользователя за 15 минут.",
       "author": "AutoReply",
       "category": [
         "chats",
         "tools"
       ],
-      "app_version": ">=13.1.1",
+      "app_version": ">=12.5.1",
       "sdk_version": ">=1.4.4.3"
     }
   ]

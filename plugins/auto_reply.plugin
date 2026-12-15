@@ -1,25 +1,28 @@
+import time
+
 from base_plugin import BasePlugin, HookResult
-from ui.settings import Header, Switch, EditText
+from ui.settings import Header, Switch, EditText, Text
 
 
 __id__ = "auto_reply"
 __name__ = "AutoReply"
-__description__ = "Automatically replies to every incoming message."
+__description__ = "Автоответ в личных чатах с паузой 15 минут на пользователя."
 __author__ = "AutoReply"
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __icon__ = "exteraPlugins/1"
-__app_version__ = ">=13.1.1"
+__app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.4.3"
 __category__ = ["chats", "tools"]
 
 
 DEFAULT_REPLY = "Привет, не сейчас, отвечу позже"
+COOLDOWN_SECONDS = 15 * 60
 
 
 class AutoReplyPlugin(BasePlugin):
     def on_plugin_load(self):
         self.add_hook("TL_updateNewMessage")
-        self.logger.info("AutoReply enabled")
+        self.logger.info("AutoReply 1.1.0 loaded")
 
     def on_update_hook(self, update_name, account, update):
         if update_name != "TL_updateNewMessage":
@@ -30,50 +33,91 @@ class AutoReplyPlugin(BasePlugin):
 
         try:
             message = getattr(update, "message", None)
-            if message is None:
+            if message is None or bool(getattr(message, "out", False)):
                 return HookResult()
 
-            # Do not answer messages sent by this account.
-            if bool(getattr(message, "out", False)):
+            # Telegram private dialogs use PeerUser. PeerChat and PeerChannel
+            # expose chat_id/channel_id instead and are deliberately ignored.
+            peer = getattr(message, "peer_id", None)
+            user_id = getattr(peer, "user_id", None) if peer is not None else None
+            if user_id is None:
                 return HookResult()
 
-            # Service actions (for example, join/leave events) are not messages.
+            if getattr(peer, "chat_id", None) is not None:
+                return HookResult()
+            if getattr(peer, "channel_id", None) is not None:
+                return HookResult()
+
+            # Ignore service messages.
             if getattr(message, "action", None) is not None:
                 return HookResult()
 
             dialog_id = getattr(message, "dialog_id", None)
             if dialog_id is None:
-                self.logger.warning("Incoming update has no dialog_id; skipped")
+                self.logger.warning("Private message has no dialog_id; skipped")
                 return HookResult()
 
             reply_text = self.get_setting("reply_text", DEFAULT_REPLY)
             if not isinstance(reply_text, str) or not reply_text.strip():
                 reply_text = DEFAULT_REPLY
+            reply_text = reply_text.strip()
 
-            # Bind the sender account explicitly: background accounts also receive updates.
-            self.client(account).send_text(int(dialog_id), reply_text.strip())
-            self.logger.info("Auto-reply sent to dialog %s", dialog_id)
+            now = int(time.time())
+            cooldowns = self.get_setting("cooldowns", {})
+            if not isinstance(cooldowns, dict):
+                cooldowns = {}
+
+            # Cooldown is per account + private user, and survives app restarts.
+            cooldown_key = "%s:%s" % (account, user_id)
+            last_sent = int(cooldowns.get(cooldown_key, 0) or 0)
+            if now - last_sent < COOLDOWN_SECONDS:
+                return HookResult()
+
+            # Remove expired entries to keep the persisted setting small.
+            cooldowns = {
+                key: value for key, value in cooldowns.items()
+                if isinstance(value, (int, float)) and now - int(value) < COOLDOWN_SECONDS
+            }
+
+            # Mark before sending to prevent two near-simultaneous updates
+            # from producing duplicate replies.
+            cooldowns[cooldown_key] = now
+            self.set_setting("cooldowns", cooldowns)
+
+            try:
+                self.client(account).send_text(int(dialog_id), reply_text)
+                self.logger.info("AutoReply sent to private user %s", user_id)
+            except Exception:
+                # Allow a retry if the send call itself failed.
+                cooldowns.pop(cooldown_key, None)
+                self.set_setting("cooldowns", cooldowns)
+                raise
 
         except Exception:
-            self.logger.exception("Failed to process incoming message")
+            self.logger.exception("AutoReply failed while handling incoming message")
 
         return HookResult()
 
     def create_settings(self):
         return [
-            Header(text="AutoReply"),
+            Header(text="Автоответчик"),
             Switch(
                 key="enabled",
-                text="Enable auto-reply",
+                text="Включить автоответчик",
                 default=True,
-                subtext="Reply to every incoming message",
+                subtext="Работает только в личных переписках",
                 icon="msg_send",
             ),
             EditText(
                 key="reply_text",
-                hint="Auto-reply message",
+                hint="Текст автоматического ответа",
                 default=DEFAULT_REPLY,
                 multiline=True,
                 max_length=4000,
+            ),
+            Text(
+                text="Пауза между ответами одному пользователю — 15 минут",
+                subtext="После окончания паузы следующий входящий текст снова вызовет автоответ.",
+                icon="msg_info",
             ),
         ]
